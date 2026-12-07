@@ -1,0 +1,84 @@
+openapi: 3.0.3
+info:
+  title: Payments API
+  version: 1.0.0
+  description: >
+    Start payments and check their status. Call this from your server with your API key.
+    Generate a typed client in any language, e.g.
+    `npx @openapitools/openapi-generator-cli generate -i openapi.yaml -g python -o ./client`.
+servers:
+  - url: https://pay.example.com
+    description: Replace with the address you were given
+components:
+  securitySchemes:
+    apiKey:
+      type: http
+      scheme: bearer
+      description: Your API key (starts with pgk_). Keep it on your server.
+  schemas:
+    Error:
+      type: object
+      required: [error, code]
+      properties:
+        error: { type: string, example: Enter a valid email address., description: Plain-language message }
+        code: { type: string, example: invalid_email, description: Stable id to branch on }
+        retry_after: { type: integer, description: Seconds to wait (rate limited only) }
+    CreatePayment:
+      type: object
+      required: [email]
+      description: >
+        Send either `item` (priced on the server) or, only if your account was enabled for custom amounts,
+        `amount` and `currency`.
+      properties:
+        item: { type: string, example: gold, description: An item id set up for your account }
+        email: { type: string, format: email }
+        amount: { type: integer, example: 250000, description: "Custom-amount accounts only. Smallest currency unit (5000 NGN = 500000), greater than 0, up to your limit." }
+        currency: { type: string, example: NGN, description: "Custom-amount accounts only. One of your enabled currencies." }
+    Payment:
+      type: object
+      properties:
+        reference: { type: string, example: ps_3f9c0a1b2c3d4e5f60718293a4b5c6d7 }
+        mode: { type: string, enum: [test, live] }
+        authorization_url: { type: string, description: Send the customer here to pay }
+        access_code: { type: string }
+    Status:
+      type: object
+      properties:
+        reference: { type: string }
+        status: { type: string, enum: [pending, success, failed] }
+        item: { type: string }
+        amount: { type: integer, description: Smallest currency unit }
+        currency: { type: string }
+        mode: { type: string, enum: [test, live] }
+paths:
+  /v1/transactions:
+    post:
+      summary: Start a payment
+      security: [{ apiKey: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CreatePayment" } } }
+      responses:
+        "200": { description: Created. Send the customer to authorization_url., content: { application/json: { schema: { $ref: "#/components/schemas/Payment" } } } }
+        "400": { description: Missing or invalid field, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { description: Missing or invalid API key, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "403": { description: Not allowed for your account, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "429": { description: Too many requests; see Retry-After, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "502": { description: Payment provider unreachable; safe to retry, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /v1/transactions/{reference}:
+    get:
+      summary: Get the verified status of a payment
+      description: Re-checks with the payment provider while the payment is pending. Deliver goods only on `success`.
+      parameters:
+        - { name: reference, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Status" } } } }
+        "404": { description: No payment with that reference, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "429": { description: Too many requests, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+x-callbacks:
+  payment.success:
+    description: >
+      Sent to your callback address when a payment succeeds. Headers: X-Gateway-Timestamp (unix seconds) and
+      X-Gateway-Signature = hex(HMAC-SHA256(callback secret, "<timestamp>.<raw body>")). Reject if the timestamp
+      is older than 5 minutes. Body: {"event":"payment.success","data":{reference,item,email,amount,currency,mode}}.
+      The same event can arrive more than once; reply with any 2xx.
