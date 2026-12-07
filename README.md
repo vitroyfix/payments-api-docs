@@ -30,13 +30,15 @@ curl https://pay.example.com/v1/transactions \
 
 Send your customer to `authorization_url`. They choose how to pay (card, or mobile money with their phone number where available) on the secure payment page, so you never handle card or phone details.
 
+Optional field `"mode": "test"` makes this a test payment (see [Test before going live](#test-before-going-live)). If you leave it out you get the server's default mode, which the response reports.
+
 `item` is one of the items set up for your account; the price is fixed on our side. If your account was set up for custom amounts, send `amount` (a whole number in the smallest unit, so 5000 NGN is `500000`) and `currency` instead of `item`. Amounts above your limit are refused.
 
 Starting a payment twice creates two payments. Keep the `reference` with your own order so you can match it later.
 
 ## 2. Find out whether they paid
 
-When the customer returns to your site, ask for the verified status. We re-check with the payment provider, so this is the answer to trust:
+When the customer returns to your site, **your server** asks for the verified status. We re-check with the payment provider, so this is the answer to trust. Call it from your server, not from the customer's browser: browsers are only allowed to call this API from origins we have approved for the gateway itself.
 
 ```bash
 curl https://pay.example.com/v1/transactions/ps_3f9c…
@@ -61,7 +63,9 @@ Content-Type: application/json
 {"event":"payment.success","data":{"reference":"ps_3f9c…","item":"gold","email":"…","amount":9900,"currency":"GHS","mode":"live"}}
 ```
 
-**Always check the signature** before trusting a callback. The signature is the hex HMAC-SHA256, using your callback secret, of the timestamp, a dot, and the exact raw body. Reject callbacks older than 5 minutes. Reply with any `2xx` status. We retry failures for a while, and the same event can arrive more than once, so make your handler safe to repeat (look up the `reference` and ignore it if already fulfilled).
+**Always check the signature** before trusting a callback. The signature is the hex HMAC-SHA256, using your callback secret, of the timestamp, a dot, and the exact raw body. Reject callbacks older than 5 minutes. Reply with any `2xx` status. If your server does not, we try again up to 5 times over about 30 seconds (and not at all after a `4xx` other than `429`), then give up. The same event can also arrive more than once, so make your handler safe to repeat (look up the `reference` and ignore it if already fulfilled).
+
+**A callback is a fast notification, not a guarantee.** If your server is down for more than about half a minute you will miss it. So also check any order that is still `pending` using the status call from step 2, for example every few minutes. Callbacks are sent only for successful payments; a `failed` payment is visible only through the status call.
 
 **Node.js**
 
@@ -103,7 +107,9 @@ Use the **raw** body bytes exactly as received. Re-encoding the JSON changes the
 
 ## Test before going live
 
-Your account starts in **test mode**: payments use the provider's test cards and phone numbers and no real money moves. Make a full test payment end to end (start, pay, status, callback) before asking for live access. Responses include `"mode": "test"` or `"live"`.
+Send `"mode": "test"` with a payment to make it a **test payment**: you pay with the provider's test cards and phone numbers, and no real money moves. Test mode keeps working when the server is live, as long as the gateway owner has kept test mode set up (if not, you get a clear "not set up" message), so you can keep testing after you launch. Make a full test payment end to end (start, pay, status, callback) before you take real ones.
+
+Real payments need the server to be in live mode, which the gateway owner controls: if it is not live yet, a request with `"mode": "live"` is refused with a clear message. If you send no `mode`, you get the server's default. Every response includes `"mode": "test"` or `"live"`, so you always know which one you got. Do not hard-code `"mode": "test"` in production code.
 
 ## Errors
 

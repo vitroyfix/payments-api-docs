@@ -32,6 +32,7 @@ components:
       properties:
         item: { type: string, example: gold, description: An item id set up for your account }
         email: { type: string, format: email }
+        mode: { type: string, enum: [test, live], description: "Optional. `test` makes a test payment (allowed whenever the owner has test mode set up). `live` is accepted only when the server is in live mode. Omit it to get the server's default." }
         amount: { type: integer, example: 250000, description: "Custom-amount accounts only. Smallest currency unit (5000 NGN = 500000), greater than 0, up to your limit." }
         currency: { type: string, example: NGN, description: "Custom-amount accounts only. One of your enabled currencies." }
     Payment:
@@ -81,4 +82,6 @@ x-callbacks:
       Sent to your callback address when a payment succeeds. Headers: X-Gateway-Timestamp (unix seconds) and
       X-Gateway-Signature = hex(HMAC-SHA256(callback secret, "<timestamp>.<raw body>")). Reject if the timestamp
       is older than 5 minutes. Body: {"event":"payment.success","data":{reference,item,email,amount,currency,mode}}.
-      The same event can arrive more than once; reply with any 2xx.
+      Sent only for successful payments. Delivery is retried up to 5 times over about 30 seconds if your server
+      does not reply 2xx (not after a 4xx other than 429), so also poll the status endpoint for payments that
+      stay pending. The same event can arrive more than once; reply with any 2xx.
