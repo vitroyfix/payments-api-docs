@@ -14,7 +14,7 @@ components:
     apiKey:
       type: http
       scheme: bearer
-      description: Your API key (starts with pgk_). Keep it on your server.
+      description: "Your own API key. pgk_test_... starts test payments only; pgk_live_... starts live payments only (issued after the owner approves you, usually locked to your server IP and a daily limit). Keep it on your server."
   schemas:
     Error:
       type: object
@@ -32,7 +32,7 @@ components:
       properties:
         item: { type: string, example: gold, description: An item id set up for your account }
         email: { type: string, format: email }
-        mode: { type: string, enum: [test, live], description: "Optional. `test` makes a test payment (allowed whenever the owner has test mode set up). `live` is accepted only when the server is in live mode. Omit it to get the server's default." }
+        mode: { type: string, enum: [test, live], description: "Not needed: your key decides the mode. If sent and it disagrees with your key, the request is refused (test_key_only / live_key_only)." }
         amount: { type: integer, example: 250000, description: "Custom-amount accounts only. Smallest currency unit (5000 NGN = 500000), greater than 0, up to your limit." }
         currency: { type: string, example: NGN, description: "Custom-amount accounts only. One of your enabled currencies." }
     Payment:
@@ -63,8 +63,8 @@ paths:
         "200": { description: Created. Send the customer to authorization_url., content: { application/json: { schema: { $ref: "#/components/schemas/Payment" } } } }
         "400": { description: Missing or invalid field, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "401": { description: Missing or invalid API key, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
-        "403": { description: Not allowed for your account, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
-        "429": { description: Too many requests; see Retry-After, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "403": { description: "Not allowed for your key: test_key_only, live_key_only, ip_not_allowed (the key is locked to other addresses) or custom_amount_not_allowed", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "429": { description: "Too many requests, or daily_limit_reached (resets at midnight UTC); see Retry-After", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "502": { description: Payment provider unreachable; safe to retry, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /v1/transactions/{reference}:
     get:

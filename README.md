@@ -4,7 +4,12 @@ Accept card and mobile-money payments from your own app or website. Everything h
 
 Replace `https://pay.example.com` in the examples with the address you were given.
 
-You were given an **API key** (starts with `pgk_`) and, if you asked for callbacks, a **callback secret**. Keep both on your **server**. Never put them in a web page, a mobile app or a public repository.
+You are given your **own** API keys. They are issued to you alone and are never anyone else's keys:
+
+- a **test key** (starts with `pgk_test_`) you can use right away: it only ever starts **test payments**, where no real money moves;
+- a **live key** (starts with `pgk_live_`), which you get once you have finished testing and the gateway owner has approved you. It only ever starts **live payments**.
+
+If you asked for callbacks you also get a **callback secret**. Keep all of these on your **server**. Never put them in a web page, a mobile app or a public repository.
 
 Machine-readable spec: [openapi.yaml](openapi.yaml) (generate a client in any language with OpenAPI Generator).
 
@@ -30,7 +35,7 @@ curl https://pay.example.com/v1/transactions \
 
 Send your customer to `authorization_url`. They choose how to pay (card, or mobile money with their phone number where available) on the secure payment page, so you never handle card or phone details.
 
-Optional field `"mode": "test"` makes this a test payment (see [Test before going live](#test-before-going-live)). If you leave it out you get the server's default mode, which the response reports.
+You do not choose test or live in the request: **your key decides it** (see [Test before going live](#test-before-going-live)). The response reports which one you got in `mode`.
 
 `item` is one of the items set up for your account; the price is fixed on our side. If your account was set up for custom amounts, send `amount` (a whole number in the smallest unit, so 5000 NGN is `500000`) and `currency` instead of `item`. Amounts above your limit are refused.
 
@@ -107,9 +112,11 @@ Use the **raw** body bytes exactly as received. Re-encoding the JSON changes the
 
 ## Test before going live
 
-Send `"mode": "test"` with a payment to make it a **test payment**: you pay with the provider's test cards and phone numbers, and no real money moves. Test mode keeps working when the server is live, as long as the gateway owner has kept test mode set up (if not, you get a clear "not set up" message), so you can keep testing after you launch. Make a full test payment end to end (start, pay, status, callback) before you take real ones.
+Build and test with your **test key**. Payments it starts are test payments: you pay with the provider's test cards and phone numbers, and no real money moves. A test key can never start a live payment, and it can only read your own test payments. Make a full test payment end to end (start, pay, status, callback) before you ask for live access.
 
-Real payments need the server to be in live mode, which the gateway owner controls: if it is not live yet, a request with `"mode": "live"` is refused with a clear message. If you send no `mode`, you get the server's default. Every response includes `"mode": "test"` or `"live"`, so you always know which one you got. Do not hard-code `"mode": "test"` in production code.
+When you are ready, ask the gateway owner for a **live key**. They approve you first, then issue the key. To protect you, a live key is normally **locked to your server's IP address** and has a **daily limit** on how much it can charge, so tell them your server's public address and the volume you expect. A live key starts live payments only, and reads only your own live payments.
+
+Switching to live is just swapping the key in your server's settings. Keep your test key for testing, since both work side by side. If a request sends a `mode` that disagrees with the key you are using, it is refused with a clear message instead of guessing. Every response includes `"mode": "test"` or `"live"`, so you always know which one you got.
 
 ## Errors
 
@@ -123,19 +130,21 @@ Every error is a plain sentence plus a stable `code`:
 |---|---|
 | 400 | Something in your request is missing or invalid (the message says what) |
 | 401 | Missing or invalid API key |
-| 403 | Not allowed for your account (for example a custom amount when only fixed items are enabled) |
+| 403 | Not allowed for your key. The message says why: a test key asked for a live payment (`test_key_only`), a live key asked for a test one (`live_key_only`), the key is used from an address it is not locked to (`ip_not_allowed`), or a custom amount when only fixed items are enabled |
 | 404 | No payment with that reference |
-| 429 | Too many requests. The message and the `Retry-After` header say how long to wait |
+| 429 | Too many requests, or your key's daily limit is reached (`daily_limit_reached`, which resets at midnight UTC). The message and the `Retry-After` header say how long to wait |
 | 502 | The payment provider could not be reached. Safe to retry |
 
-Limits: about 120 payment starts per minute per key. Repeated requests with a bad key are blocked for a few minutes.
+Limits: about 120 payment starts per minute per key, plus the daily limits set on your key. Repeated requests with a bad key, or with a good key from the wrong address, are blocked for a few minutes.
 
 ## Keep it safe
 
 - Make the "start a payment" call from your server, not from the browser.
 - Store the API key and callback secret in environment variables or a secret manager.
 - Verify every callback signature and confirm `status` with `GET /v1/transactions/{reference}` before delivering anything of value.
-- If a key may have leaked, tell us. We replace it immediately and the old one stops working at once.
+- Use the test key everywhere except your production server. Only the production server needs the live key.
+- Give us your production server's public IP address so your live key can be locked to it. A leaked key then cannot be used from anywhere else.
+- If a key may have leaked, tell us. We replace it immediately and the old one stops working at once. You can ask for a new key at any time, so rotate keys when someone who knew them leaves.
 
 ---
 
