@@ -56,6 +56,14 @@ paths:
     post:
       summary: Start a payment
       security: [{ apiKey: [] }]
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: >
+            8 to 64 letters, digits, - or _ (for example your order id plus an attempt number). A retry with the same key and the same
+            request returns the SAME payment (response header Idempotent-Replayed: true) instead of creating another. Remembered for 24 hours.
+          schema: { type: string, pattern: "^[A-Za-z0-9_-]{8,64}$" }
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/CreatePayment" } } }
@@ -65,16 +73,20 @@ paths:
         "401": { description: Missing or invalid API key, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "403": { description: "Not allowed for your key: test_key_only, live_key_only, ip_not_allowed (the key is locked to other addresses) or custom_amount_not_allowed", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "429": { description: "Too many requests, or daily_limit_reached (resets at midnight UTC); see Retry-After", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: "request_in_progress (same Idempotency-Key still being processed) or payment_expired (that payment has expired: use a new key)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "422": { description: "idempotency_key_reused: that key was already used for a different request", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "502": { description: Payment provider unreachable; safe to retry, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /v1/transactions/{reference}:
     get:
       summary: Get the verified status of a payment
-      description: Re-checks with the payment provider while the payment is pending. Deliver goods only on `success`.
+      description: Re-checks with the payment provider while the payment is unpaid. Requires your API key; your payments are private to you. Deliver goods only on `success`.
+      security: [{ apiKey: [] }]
       parameters:
         - { name: reference, in: path, required: true, schema: { type: string } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Status" } } } }
-        "404": { description: No payment with that reference, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "401": { description: Missing or invalid API key, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "404": { description: No payment with that reference (also returned for another developer's payment), content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "429": { description: Too many requests, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
 x-callbacks:
   payment.success:
