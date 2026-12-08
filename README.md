@@ -53,7 +53,11 @@ curl https://pay.example.com/v1/transactions/ps_3f9c…
 { "reference": "ps_3f9c…", "status": "success", "item": "gold", "amount": 9900, "currency": "GHS", "mode": "live" }
 ```
 
-`status` is `pending`, `success` or `failed`. Deliver the goods only on `success`. Do not rely on the customer's browser returning to your site: a customer can pay and close the tab, which is why callbacks (next) exist.
+`status` is one of: `pending` (not paid yet), `success` (paid in time), `failed` (a payment attempt failed; the customer may retry), `expired` (not paid within the time limit, 30 minutes by default) or `paid_late` (paid after the time limit). **Deliver the goods only on `success`.** Treat `expired` as a cancelled order.
+
+`paid_late` means the customer paid an old link after the payment had already expired. **Do not deliver the order.** The gateway owner refunds it or contacts you to agree otherwise, and you receive a `payment.paid_late` callback so you can tell the customer.
+
+The payment link itself cannot be switched off once issued, so an expired link may still be paid by a customer who kept it. That is why `paid_late` exists: such a payment is never reported as a success. Do not rely on the customer's browser returning to your site: a customer can pay and close the tab, which is why callbacks (next) exist.
 
 ## 3. Get told when a payment succeeds (callbacks)
 
@@ -70,7 +74,7 @@ Content-Type: application/json
 
 **Always check the signature** before trusting a callback. The signature is the hex HMAC-SHA256, using your callback secret, of the timestamp, a dot, and the exact raw body. Reject callbacks older than 5 minutes. Reply with any `2xx` status. If your server does not, we try again up to 5 times over about 30 seconds (and not at all after a `4xx` other than `429`), then give up. The same event can also arrive more than once, so make your handler safe to repeat (look up the `reference` and ignore it if already fulfilled).
 
-**A callback is a fast notification, not a guarantee.** If your server is down for more than about half a minute you will miss it. So also check any order that is still `pending` using the status call from step 2, for example every few minutes. Callbacks are sent only for successful payments; a `failed` payment is visible only through the status call.
+**A callback is a fast notification, not a guarantee.** If your server is down for more than about half a minute you will miss it. So also check any order that is still `pending` using the status call from step 2, for example every few minutes. Callbacks are sent for payments that succeed (`payment.success`) and for payments paid after they expired (`payment.paid_late`, which you must not fulfil). Failed and expired payments are visible only through the status call.
 
 **Node.js**
 
